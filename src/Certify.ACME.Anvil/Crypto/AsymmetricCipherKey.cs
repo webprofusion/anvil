@@ -24,9 +24,8 @@ namespace Certify.ACME.Anvil.Crypto
                         Modulus = JwsConvert.ToBase64String(rsaKey.Modulus.ToByteArrayUnsigned())
                     };
                 }
-                else
+                else if (KeyPair.Public is ECPublicKeyParameters ecKey)
                 {
-                    var ecKey = (ECPublicKeyParameters)KeyPair.Public;
                     var curve =
                         Algorithm == KeyAlgorithm.ES256 ? "P-256" :
                         Algorithm == KeyAlgorithm.ES384 ? "P-384" : "P-521";
@@ -45,6 +44,10 @@ namespace Certify.ACME.Anvil.Crypto
                         X = JwsConvert.ToBase64String(xBytes),
                         Y = JwsConvert.ToBase64String(yBytes)
                     };
+                }
+                else
+                {
+                    throw new NotSupportedException($"Algorithm {Algorithm} does not support JSON Web Key (JWK) representation.");
                 }
             }
         }
@@ -70,7 +73,15 @@ namespace Certify.ACME.Anvil.Crypto
             using (var sr = new StringWriter())
             {
                 var pemWriter = new PemWriter(sr);
-                pemWriter.WriteObject(KeyPair);
+                if (KeyPair.Private is MLDsaPrivateKeyParameters)
+                {
+                    pemWriter.WriteObject(new Org.BouncyCastle.Utilities.IO.Pem.PemObject("PRIVATE KEY", ToDer()));
+                }
+                else
+                {
+                    pemWriter.WriteObject(KeyPair);
+                }
+
                 return sr.ToString();
             }
         }

@@ -21,6 +21,9 @@ namespace Certify.ACME.Anvil.Crypto
             { KeyAlgorithm.ES384, new EllipticCurveAlgorithm("P-384", "SHA-384withECDSA", "SHA384") },
             { KeyAlgorithm.ES512, new EllipticCurveAlgorithm("P-521", "SHA-512withECDSA", "SHA512") },
             { KeyAlgorithm.RS256, new RS256Algorithm() },
+            { KeyAlgorithm.MLDSA44, new MLDsaAlgorithm(KeyAlgorithm.MLDSA44, MLDsaParameters.ml_dsa_44, "ML-DSA-44") },
+            { KeyAlgorithm.MLDSA65, new MLDsaAlgorithm(KeyAlgorithm.MLDSA65, MLDsaParameters.ml_dsa_65, "ML-DSA-65") },
+            { KeyAlgorithm.MLDSA87, new MLDsaAlgorithm(KeyAlgorithm.MLDSA87, MLDsaParameters.ml_dsa_87, "ML-DSA-87") },
         };
 
         /// <summary>
@@ -115,6 +118,29 @@ namespace Certify.ACME.Anvil.Crypto
 
                 var publicKey = new ECPublicKeyParameters("EC", q, curveId);
                 return (algo, new AsymmetricCipherKeyPair(publicKey, keyParam));
+            }
+            else if (keyParam is MLDsaPrivateKeyParameters mlDsaPrivateKey)
+            {
+                KeyAlgorithm algo;
+                if (mlDsaPrivateKey.Parameters == MLDsaParameters.ml_dsa_44)
+                {
+                    algo = KeyAlgorithm.MLDSA44;
+                }
+                else if (mlDsaPrivateKey.Parameters == MLDsaParameters.ml_dsa_65)
+                {
+                    algo = KeyAlgorithm.MLDSA65;
+                }
+                else if (mlDsaPrivateKey.Parameters == MLDsaParameters.ml_dsa_87)
+                {
+                    algo = KeyAlgorithm.MLDSA87;
+                }
+                else
+                {
+                    throw new NotSupportedException();
+                }
+
+                var publicKey = mlDsaPrivateKey.GetPublicKey();
+                return (algo, new AsymmetricCipherKeyPair(publicKey, mlDsaPrivateKey));
             }
             else
             {

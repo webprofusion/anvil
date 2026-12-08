@@ -33,13 +33,22 @@ namespace Certify.ACME.Anvil.Pkcs
             {
                 using (var reader = new PemReader(streamReader))
                 {
-
-                    if (!(reader.ReadObject() is AsymmetricCipherKeyPair keyPair))
+                    var readObject = reader.ReadObject();
+                    if (readObject is AsymmetricCipherKeyPair keyPair)
                     {
-                        throw new AcmeException(Strings.ErrorInvalidKeyData);
+                        return keyPair.Export();
                     }
 
-                    return keyPair.Export();
+                    if (readObject is AsymmetricKeyParameter keyParam && keyParam.IsPrivate)
+                    {
+                        var privateKey = PrivateKeyInfoFactory.CreatePrivateKeyInfo(keyParam);
+                        return new KeyInfo
+                        {
+                            PrivateKeyInfo = privateKey.GetDerEncoded()
+                        };
+                    }
+
+                    throw new AcmeException(Strings.ErrorInvalidKeyData);
                 }
             }
         }
