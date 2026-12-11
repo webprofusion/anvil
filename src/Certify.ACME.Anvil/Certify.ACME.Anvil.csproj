@@ -2,7 +2,7 @@
     <Import Project="../../misc/Certify.ACME.Anvil.props" />
 
     <PropertyGroup>
-        <TargetFrameworks>netstandard2.0;net10.0;</TargetFrameworks>
+        <TargetFrameworks>netstandard2.0;net10.0;net11.0</TargetFrameworks>
         <AssemblyVersion>3.3.4</AssemblyVersion>
         <Version>3.3.4</Version>
         <FileVersion>3.3.4</FileVersion>
