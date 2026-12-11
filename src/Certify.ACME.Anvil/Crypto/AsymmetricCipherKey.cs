@@ -45,6 +45,15 @@ namespace Certify.ACME.Anvil.Crypto
                         Y = JwsConvert.ToBase64String(yBytes)
                     };
                 }
+                else if (KeyPair.Public is MLDsaPublicKeyParameters mlDsaKey)
+                {
+                    return new AkpJsonWebKey
+                    {
+                        Algorithm = Algorithm.ToJwsAlgorithm(),
+                        KeyType = "AKP",
+                        PublicKey = JwsConvert.ToBase64String(mlDsaKey.GetEncoded())
+                    };
+                }
                 else
                 {
                     throw new NotSupportedException($"Algorithm {Algorithm} does not support JSON Web Key (JWK) representation.");

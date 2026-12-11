@@ -72,7 +72,14 @@ namespace Certify.ACME.Anvil.Pkcs
             using (var writer = new StreamWriter(stream))
             {
                 var pemWriter = new PemWriter(writer);
-                pemWriter.WriteObject(keyPair);
+                if (keyPair.Private is Org.BouncyCastle.Crypto.Parameters.MLDsaPrivateKeyParameters)
+                {
+                    pemWriter.WriteObject(new Org.BouncyCastle.Utilities.IO.Pem.PemObject("PRIVATE KEY", keyInfo.PrivateKeyInfo));
+                }
+                else
+                {
+                    pemWriter.WriteObject(keyPair);
+                }
             }
         }
 
