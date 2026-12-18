@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Certify.ACME.Anvil.Acme.Resource;
 
@@ -30,5 +31,13 @@ namespace Certify.ACME.Anvil.Acme
         /// <param name="preferredChain">The preferred Root Certificate.</param>
         /// <returns>The certificate chain in PEM.</returns>
         Task<CertificateChain> Download(string preferredChain = null);
+
+        /// <summary>
+        /// Downloads an optional alternate certificate chain, see <see cref="CertificateChain.OptionalAlternates"/>.
+        /// </summary>
+        /// <param name="location">The URL of the optional alternate.</param>
+        /// <returns>The certificate chain, or when to try again if it is not available yet.</returns>
+        /// <exception cref="AcmeRequestException">If the request failed. This does not affect the rest of the order.</exception>
+        Task<OptionalCertificateChain> DownloadOptionalAlternate(Uri location);
     }
 }

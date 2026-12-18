@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
 using System.Threading.Tasks;
 using Certify.ACME.Anvil.Acme.Resource;
 using Certify.ACME.Anvil.Jws;
@@ -13,6 +14,12 @@ namespace Certify.ACME.Anvil.Acme
     /// <seealso cref="Certify.ACME.Anvil.Acme.IOrderContext" />
     internal class OrderContext : EntityContext<Order>, IOrderContext
     {
+        private const string AlternateRelation = "alternate";
+        private const string OptionalAlternateRelation = "acme-optional-alternate";
+
+        // prefer chains which include certificate properties, otherwise accept whatever format the CA provides
+        private const string AcceptedChainFormats = "application/pem-certificate-chain-with-properties, application/pem-certificate-chain;q=0.9, */*;q=0.1";
+
         public OrderContext(
             IAcmeContext context,
             Uri location)
@@ -74,24 +81,55 @@ namespace Certify.ACME.Anvil.Acme
                 throw new AcmeException($"The order [status: {order.Status}] does not have a certificate URL. The CA has failed to complete the ACME Order process.");
             }
 
-            var resp = await Context.HttpClient.Post<string>(Context, order.Certificate, null, false);
+            var resp = await Context.HttpClient.Post<string>(Context, order.Certificate, null, true, AcceptedChainFormats);
 
-            var defaultChain = new CertificateChain(resp.Resource);
-            if (defaultChain.MatchesPreferredChain(preferredChain) || !resp.Links.Contains("alternate"))
+            var defaultChain = CreateChain(resp);
+            if (defaultChain.MatchesPreferredChain(preferredChain) || resp.Links == null)
                 return defaultChain;
 
-            var alternateLinks = resp.Links["alternate"].ToList();
-            foreach (var alternate in alternateLinks)
+            foreach (var alternate in resp.Links[AlternateRelation].ToList())
             {
-                resp = await Context.HttpClient.Post<string>(Context, alternate, null, false);
-                var chain = new CertificateChain(resp.Resource);
+                resp = await Context.HttpClient.Post<string>(Context, alternate, null, false, AcceptedChainFormats);
+
+                if (resp.Error != null || string.IsNullOrWhiteSpace(resp.Resource))
+                {
+                    // we already have a usable chain, so an alternate which can't be fetched is only a missed preference
+                    continue;
+                }
+
+                var chain = CreateChain(resp);
 
                 if (chain.MatchesPreferredChain(preferredChain))
+                {
+                    // optional alternates belong to the order, so keep any which were only listed with the default chain
+                    chain.OptionalAlternates = chain.OptionalAlternates.Union(defaultChain.OptionalAlternates).ToList();
                     return chain;
+                }
             }
 
             return defaultChain;
         }
 
+        /// <summary>
+        /// Downloads an optional alternate certificate chain, see <see cref="CertificateChain.OptionalAlternates"/>.
+        /// </summary>
+        /// <param name="location">The URL of the optional alternate.</param>
+        /// <returns>The certificate chain, or when to try again if it is not available yet.</returns>
+        public async Task<OptionalCertificateChain> DownloadOptionalAlternate(Uri location)
+        {
+            var resp = await Context.HttpClient.Post<string>(Context, location, null, true, AcceptedChainFormats);
+
+            return resp.StatusCode == HttpStatusCode.Accepted
+                ? new OptionalCertificateChain(null, resp.RetryAfter)
+                : new OptionalCertificateChain(CreateChain(resp), 0);
+        }
+
+        private static CertificateChain CreateChain(AcmeHttpResponse<string> response)
+        {
+            return new CertificateChain(response.Resource)
+            {
+                OptionalAlternates = response.Links?[OptionalAlternateRelation].Distinct().ToList() ?? new List<Uri>()
+            };
+        }
     }
 }

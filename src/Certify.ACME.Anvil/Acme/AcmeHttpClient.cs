@@ -1,8 +1,10 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
 using System.Reflection;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Certify.ACME.Anvil.Acme.Resource;
@@ -19,6 +21,10 @@ namespace Certify.ACME.Anvil.Acme
     public class AcmeHttpClient : IAcmeHttpClient
     {
         private const string MimeJoseJson = "application/jose+json";
+
+        // RFC 8288 link values, e.g. <https://ca.example/cert/1>;rel="alternate", several can be combined in one header
+        private readonly static Regex LinkValue = new Regex(@"<(?<uri>[^>]*)>(?<params>(?:\s*;\s*[^\s=;,]+(?:\s*=\s*(?:""[^""]*""|[^"",;\s]*))?)*)", RegexOptions.Compiled);
+        private readonly static Regex LinkRelation = new Regex(@";\s*rel\s*=\s*(?:""(?<rel>[^""]*)""|(?<rel>[^"",;\s]+))", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
         private readonly static JsonSerializerSettings jsonSettings = JsonUtil.CreateSettings();
         private readonly static Lazy<HttpClient> SharedHttp = new Lazy<HttpClient>(CreateHttpClient);
@@ -101,15 +107,33 @@ namespace Certify.ACME.Anvil.Acme
         /// <param name="uri">The URI.</param>
         /// <param name="payload">The payload.</param>
         /// <returns></returns>
-        public async Task<AcmeHttpResponse<T>> Post<T>(Uri uri, object payload)
+        public Task<AcmeHttpResponse<T>> Post<T>(Uri uri, object payload) => Post<T>(uri, payload, null);
+
+        /// <summary>
+        /// Posts the specified URI, stating which content types are accepted in the response.
+        /// </summary>
+        /// <typeparam name="T"></typeparam>
+        /// <param name="uri">The URI.</param>
+        /// <param name="payload">The payload.</param>
+        /// <param name="accept">The Accept header value, or null for none.</param>
+        /// <returns></returns>
+        public async Task<AcmeHttpResponse<T>> Post<T>(Uri uri, object payload, string accept)
         {
             var payloadJson = JsonConvert.SerializeObject(payload, Formatting.None, jsonSettings);
             var content = new StringContent(payloadJson, Encoding.UTF8, MimeJoseJson);
             // boulder will reject the request if sending charset=utf-8
             content.Headers.ContentType.CharSet = null;
-            using (var response = await Http.PostAsync(uri, content))
+            using (var request = new HttpRequestMessage(HttpMethod.Post, uri) { Content = content })
             {
-                return await ProcessResponse<T>(response);
+                if (accept != null)
+                {
+                    request.Headers.Accept.ParseAdd(accept);
+                }
+
+                using (var response = await Http.SendAsync(request))
+                {
+                    return await ProcessResponse<T>(response);
+                }
             }
         }
 
@@ -139,7 +163,7 @@ namespace Certify.ACME.Anvil.Acme
                 var date = response.Headers.RetryAfter.Date;
                 var delta = response.Headers.RetryAfter.Delta;
                 if (date.HasValue)
-                    return Math.Abs((date.Value - DateTime.UtcNow).TotalSeconds);
+                    return Math.Max(0, (date.Value - DateTimeOffset.UtcNow).TotalSeconds);
                 else if (delta.HasValue)
                     return delta.Value.TotalSeconds;
             }
@@ -149,32 +173,31 @@ namespace Certify.ACME.Anvil.Acme
 
         private ILookup<string, Uri> ExtractLinksFromResponse(HttpResponseMessage response)
         {
-            var links = default(ILookup<string, Uri>);
-            if (response.Headers.Contains("Link"))
+            if (!response.Headers.TryGetValues("Link", out var headers))
             {
-                links = response.Headers.GetValues("Link")?
-                    .Select(h =>
-                    {
-                        var segments = h.Split(';');
-                        var url = segments[0].Substring(1, segments[0].Length - 2);
-                        var rel = segments.Skip(1)
-                            .Select(s => s.Trim())
-                            .Where(s => s.StartsWith("rel=", StringComparison.OrdinalIgnoreCase))
-                            .Select(r =>
-                            {
-                                var relType = r.Split('=')[1];
-                                return relType.Substring(1, relType.Length - 2);
-                            })
-                            .First();
-
-                        return (
-                            Rel: rel,
-                            Uri: new Uri(url)
-                        );
-                    })
-                    .ToLookup(l => l.Rel, l => l.Uri);
+                return null;
             }
-            return links;
+
+            var links = new List<(string Rel, Uri Uri)>();
+
+            foreach (Match link in headers.SelectMany(h => LinkValue.Matches(h).Cast<Match>()))
+            {
+                var rel = LinkRelation.Match(link.Groups["params"].Value).Groups["rel"].Value;
+
+                // links can be relative to the URL which was requested
+                var requestUri = response.RequestMessage?.RequestUri;
+                var isValidUri = requestUri != null
+                    ? Uri.TryCreate(requestUri, link.Groups["uri"].Value, out var uri)
+                    : Uri.TryCreate(link.Groups["uri"].Value, UriKind.Absolute, out uri);
+
+                if (isValidUri)
+                {
+                    // one link can have several space separated relations
+                    links.AddRange(rel.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Select(r => (r, uri)));
+                }
+            }
+
+            return links.ToLookup(l => l.Rel, l => l.Uri, StringComparer.OrdinalIgnoreCase);
         }
 
         private async Task<AcmeHttpResponse<T>> ProcessResponse<T>(HttpResponseMessage response)
@@ -257,7 +280,7 @@ namespace Certify.ACME.Anvil.Acme
                 }
             }
 
-            return new AcmeHttpResponse<T>(location, resource, links, error, retryafter);
+            return new AcmeHttpResponse<T>(location, resource, links, error, retryafter, response.StatusCode);
         }
 
         private async Task FetchNonce()

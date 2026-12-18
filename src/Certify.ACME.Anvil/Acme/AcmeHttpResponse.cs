@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Linq;
+using System.Net;
 
 namespace Certify.ACME.Anvil.Acme
 {
@@ -17,13 +18,15 @@ namespace Certify.ACME.Anvil.Acme
         /// <param name="links">The links.</param>
         /// <param name="error">The error.</param>
         /// <param name="retryAfter">The retryAfter delay in seconds.</param>
-        public AcmeHttpResponse(Uri location, T resource, ILookup<string, Uri> links, AcmeError error, int retryAfter = 0)
+        /// <param name="statusCode">The HTTP status code.</param>
+        public AcmeHttpResponse(Uri location, T resource, ILookup<string, Uri> links, AcmeError error, int retryAfter = 0, HttpStatusCode statusCode = HttpStatusCode.OK)
         {
             Location = location;
             Resource = resource;
             Links = links;
             Error = error;
             RetryAfter = retryAfter;
+            StatusCode = statusCode;
         }
 
         /// <summary>
@@ -66,6 +69,14 @@ namespace Certify.ACME.Anvil.Acme
         /// The retry after delay (in Seconds).
         /// </value>
         public int RetryAfter { get; }
+
+        /// <summary>
+        /// Gets the HTTP status code of the response.
+        /// </summary>
+        /// <value>
+        /// The HTTP status code.
+        /// </value>
+        public HttpStatusCode StatusCode { get; }
     }
 
 }
