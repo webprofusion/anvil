@@ -28,16 +28,6 @@ namespace Certify.ACME.Anvil.Acme
         Task<AcmeHttpResponse<T>> Post<T>(Uri uri, object payload);
 
         /// <summary>
-        /// Posts the data to the specified URI, stating which content types are accepted in the response.
-        /// </summary>
-        /// <typeparam name="T">The type of expected result</typeparam>
-        /// <param name="uri">The URI.</param>
-        /// <param name="payload">The payload.</param>
-        /// <param name="accept">The Accept header value, or null for none.</param>
-        /// <returns>The response from ACME server.</returns>
-        Task<AcmeHttpResponse<T>> Post<T>(Uri uri, object payload, string accept);
-
-        /// <summary>
         /// Gets the data from specified URI.
         /// </summary>
         /// <typeparam name="T">The type of expected result</typeparam>
@@ -74,9 +64,10 @@ namespace Certify.ACME.Anvil.Acme
             bool ensureSuccessStatusCode,
             string accept = null)
         {
-            Task<AcmeHttpResponse<T>> Send(object signedPayload) => accept == null
-                ? client.Post<T>(location, signedPayload)
-                : client.Post<T>(location, signedPayload, accept);
+            Task<AcmeHttpResponse<T>> Send(object signedPayload) =>
+                !string.IsNullOrWhiteSpace(accept) && client is AcmeHttpClient httpClient
+                    ? httpClient.Post<T>(location, signedPayload, accept)
+                    : client.Post<T>(location, signedPayload);
 
             try
             {

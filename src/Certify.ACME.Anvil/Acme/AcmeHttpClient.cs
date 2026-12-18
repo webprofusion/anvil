@@ -23,8 +23,11 @@ namespace Certify.ACME.Anvil.Acme
         private const string MimeJoseJson = "application/jose+json";
 
         // RFC 8288 link values, e.g. <https://ca.example/cert/1>;rel="alternate", several can be combined in one header
-        private readonly static Regex LinkValue = new Regex(@"<(?<uri>[^>]*)>(?<params>(?:\s*;\s*[^\s=;,]+(?:\s*=\s*(?:""[^""]*""|[^"",;\s]*))?)*)", RegexOptions.Compiled);
-        private readonly static Regex LinkRelation = new Regex(@";\s*rel\s*=\s*(?:""(?<rel>[^""]*)""|(?<rel>[^"",;\s]+))", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private readonly static Regex LinkValue = new Regex(
+            @"<(?<uri>[^>]*)>(?:\s*;\s*(?<name>[^\s=;,]+)(?:\s*=\s*(?:""(?<val>[^""]*)""|(?<val>[^"",;\s]*))|(?<val>)))*",
+            RegexOptions.Compiled);
+        private readonly static ILookup<string, Uri> EmptyLinks = Enumerable.Empty<(string Rel, Uri Uri)>()
+            .ToLookup(l => l.Rel, l => l.Uri, StringComparer.OrdinalIgnoreCase);
 
         private readonly static JsonSerializerSettings jsonSettings = JsonUtil.CreateSettings();
         private readonly static Lazy<HttpClient> SharedHttp = new Lazy<HttpClient>(CreateHttpClient);
@@ -125,7 +128,7 @@ namespace Certify.ACME.Anvil.Acme
             content.Headers.ContentType.CharSet = null;
             using (var request = new HttpRequestMessage(HttpMethod.Post, uri) { Content = content })
             {
-                if (accept != null)
+                if (!string.IsNullOrWhiteSpace(accept))
                 {
                     request.Headers.Accept.ParseAdd(accept);
                 }
@@ -175,17 +178,32 @@ namespace Certify.ACME.Anvil.Acme
         {
             if (!response.Headers.TryGetValues("Link", out var headers))
             {
-                return null;
+                return EmptyLinks;
             }
 
             var links = new List<(string Rel, Uri Uri)>();
+            var requestUri = response.RequestMessage?.RequestUri;
 
             foreach (Match link in headers.SelectMany(h => LinkValue.Matches(h).Cast<Match>()))
             {
-                var rel = LinkRelation.Match(link.Groups["params"].Value).Groups["rel"].Value;
+                var names = link.Groups["name"].Captures;
+                var values = link.Groups["val"].Captures;
+                string rel = null;
+                for (var i = 0; i < names.Count; i++)
+                {
+                    if (string.Equals(names[i].Value, "rel", StringComparison.OrdinalIgnoreCase))
+                    {
+                        rel = values[i].Value;
+                        break;
+                    }
+                }
+
+                if (string.IsNullOrWhiteSpace(rel))
+                {
+                    continue;
+                }
 
                 // links can be relative to the URL which was requested
-                var requestUri = response.RequestMessage?.RequestUri;
                 var isValidUri = requestUri != null
                     ? Uri.TryCreate(requestUri, link.Groups["uri"].Value, out var uri)
                     : Uri.TryCreate(link.Groups["uri"].Value, UriKind.Absolute, out uri);

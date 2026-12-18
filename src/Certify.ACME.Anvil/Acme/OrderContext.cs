@@ -5,6 +5,7 @@ using System.Net;
 using System.Threading.Tasks;
 using Certify.ACME.Anvil.Acme.Resource;
 using Certify.ACME.Anvil.Jws;
+using Certify.ACME.Anvil.Properties;
 
 namespace Certify.ACME.Anvil.Acme
 {
@@ -17,8 +18,8 @@ namespace Certify.ACME.Anvil.Acme
         private const string AlternateRelation = "alternate";
         private const string OptionalAlternateRelation = "acme-optional-alternate";
 
-        // prefer chains which include certificate properties, otherwise accept whatever format the CA provides
-        private const string AcceptedChainFormats = "application/pem-certificate-chain-with-properties, application/pem-certificate-chain;q=0.9, */*;q=0.1";
+        // prefer chains which include certificate properties, otherwise fall back to standard PEM chains
+        private const string AcceptedChainFormats = "application/pem-certificate-chain-with-properties, application/pem-certificate-chain;q=0.9";
 
         public OrderContext(
             IAcmeContext context,
@@ -62,7 +63,15 @@ namespace Certify.ACME.Anvil.Acme
         /// <param name="preferredChain">The preferred Root Certificate</param>
         /// </summary>
         /// <returns>The certificate chain in PEM.</returns>
-        public async Task<CertificateChain> Download(string preferredChain = null)
+        public Task<CertificateChain> Download(string preferredChain = null) => Download(preferredChain, includeProperties: false);
+
+        /// <summary>
+        /// Downloads the certificate chain in PEM, optionally requesting certificate properties.
+        /// </summary>
+        /// <param name="preferredChain">The preferred Root Certificate</param>
+        /// <param name="includeProperties">Whether to request certificate properties via the Accept header.</param>
+        /// <returns>The certificate chain in PEM.</returns>
+        public async Task<CertificateChain> Download(string preferredChain, bool includeProperties)
         {
             var order = await Resource();
 
@@ -81,7 +90,7 @@ namespace Certify.ACME.Anvil.Acme
                 throw new AcmeException($"The order [status: {order.Status}] does not have a certificate URL. The CA has failed to complete the ACME Order process.");
             }
 
-            var resp = await Context.HttpClient.Post<string>(Context, order.Certificate, null, true, AcceptedChainFormats);
+            var resp = await DownloadChainResponse(order.Certificate, ensureSuccessStatusCode: true, includeProperties);
 
             var defaultChain = CreateChain(resp);
             if (defaultChain.MatchesPreferredChain(preferredChain) || resp.Links == null)
@@ -89,7 +98,7 @@ namespace Certify.ACME.Anvil.Acme
 
             foreach (var alternate in resp.Links[AlternateRelation].ToList())
             {
-                resp = await Context.HttpClient.Post<string>(Context, alternate, null, false, AcceptedChainFormats);
+                resp = await DownloadChainResponse(alternate, ensureSuccessStatusCode: false, includeProperties);
 
                 if (resp.Error != null || string.IsNullOrWhiteSpace(resp.Resource))
                 {
@@ -97,7 +106,16 @@ namespace Certify.ACME.Anvil.Acme
                     continue;
                 }
 
-                var chain = CreateChain(resp);
+                CertificateChain chain;
+                try
+                {
+                    chain = CreateChain(resp);
+                }
+                catch (AcmeException)
+                {
+                    // malformed alternate response; keep looking and fall back to defaultChain if none match
+                    continue;
+                }
 
                 if (chain.MatchesPreferredChain(preferredChain))
                 {
@@ -117,11 +135,36 @@ namespace Certify.ACME.Anvil.Acme
         /// <returns>The certificate chain, or when to try again if it is not available yet.</returns>
         public async Task<OptionalCertificateChain> DownloadOptionalAlternate(Uri location)
         {
-            var resp = await Context.HttpClient.Post<string>(Context, location, null, true, AcceptedChainFormats);
+            var resp = await DownloadChainResponse(location, ensureSuccessStatusCode: true, includeProperties: true);
 
             return resp.StatusCode == HttpStatusCode.Accepted
                 ? new OptionalCertificateChain(null, resp.RetryAfter)
                 : new OptionalCertificateChain(CreateChain(resp), 0);
+        }
+
+        private async Task<AcmeHttpResponse<string>> DownloadChainResponse(Uri location, bool ensureSuccessStatusCode, bool includeProperties)
+        {
+            if (!includeProperties)
+            {
+                return await Context.HttpClient.Post<string>(Context, location, null, ensureSuccessStatusCode);
+            }
+
+            var resp = await Context.HttpClient.Post<string>(Context, location, null, false, AcceptedChainFormats);
+            if (resp.StatusCode == HttpStatusCode.NotAcceptable)
+            {
+                // strict servers may reject the draft properties media type; retry without an Accept header
+                return await Context.HttpClient.Post<string>(Context, location, null, ensureSuccessStatusCode);
+            }
+
+            if (ensureSuccessStatusCode && resp.Error != null)
+            {
+                throw new AcmeRequestException(
+                    string.Format(Strings.ErrorFetchResource, location),
+                    resp.Error,
+                    resp.RetryAfter);
+            }
+
+            return resp;
         }
 
         private static CertificateChain CreateChain(AcmeHttpResponse<string> response)

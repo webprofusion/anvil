@@ -211,14 +211,14 @@ namespace Certify.ACME.Anvil
 
             var httpClientMock = new Mock<IAcmeHttpClient>();
 
-            httpClientMock.Setup(m => m.Post<string>(certDefaultLoc, It.IsAny<object>(), It.IsAny<string>()))
+            httpClientMock.Setup(m => m.Post<string>(certDefaultLoc, It.IsAny<object>()))
                 .ReturnsAsync(new AcmeHttpResponse<string>(
                     accountLoc,
                     defaultpem,
                     alternates,
                     null));
 
-            httpClientMock.Setup(m => m.Post<string>(certAlternateLoc, It.IsAny<object>(), It.IsAny<string>()))
+            httpClientMock.Setup(m => m.Post<string>(certAlternateLoc, It.IsAny<object>()))
                 .ReturnsAsync(new AcmeHttpResponse<string>(
                     accountLoc,
                     alternatepem,

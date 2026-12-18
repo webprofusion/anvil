@@ -2,10 +2,10 @@
 All notable changes to this project will be documented in this file.
 
 ## Unreleased
-- Support Merkle Tree Certificate downloads: request and read certificate properties (`CertificateChain.Properties`), report `acme-optional-alternate` links (`CertificateChain.OptionalAlternates`) and fetch them with `IOrderContext.DownloadOptionalAlternate`
-- `IAcmeHttpClient` has a `Post` overload with an Accept header value, and `AcmeHttpResponse` has the HTTP status code
-- Report the ACME error if the certificate download fails, and skip preferred chain alternates which can't be fetched
-- Read combined, relative and unquoted `Link` header values, and ignore `Retry-After` dates in the past
+- Support Merkle Tree Certificate downloads: read certificate properties (`CertificateChain.Properties`), opt-in properties download (`IOrderContext.Download(preferredChain, includeProperties)` with 406 fallback), report `acme-optional-alternate` links (`CertificateChain.OptionalAlternates`) and fetch them with `IOrderContext.DownloadOptionalAlternate`
+- `AcmeHttpClient` has a `Post` overload with an Accept header value, and `AcmeHttpResponse` has the HTTP status code
+- Report the ACME error if the certificate download fails, and skip preferred chain alternates which can't be fetched or parsed
+- Read combined, relative and unquoted `Link` header values safely, and ignore `Retry-After` dates in the past
 
 ## [3.3.3] - 2025-08-06
 - Fix duplication of CN in CSR

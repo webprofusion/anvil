@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using Org.BouncyCastle.X509;
 
 namespace Certify.ACME.Anvil.Acme
@@ -11,8 +12,10 @@ namespace Certify.ACME.Anvil.Acme
     /// </summary>
     public class CertificateChain
     {
-        private const string BeginProperties = "-----BEGIN CERTIFICATE PROPERTIES-----";
-        private const string EndProperties = "-----END CERTIFICATE PROPERTIES-----";
+        private const string CertificatePropertiesBlock = "CERTIFICATE PROPERTIES";
+        private static readonly Regex PemBlock = new Regex(
+            @"-----BEGIN (?<type>CERTIFICATE(?: PROPERTIES)?)-----[\s\S]*?-----END \k<type>-----",
+            RegexOptions.Compiled);
 
         /// <summary>
         /// Initializes a new instance of the <see cref="CertificateChain"/> class.
@@ -21,30 +24,26 @@ namespace Certify.ACME.Anvil.Acme
         /// <exception cref="AcmeException">If there is no certificate in the chain.</exception>
         public CertificateChain(string certificateChain)
         {
-            certificateChain = certificateChain ?? string.Empty;
-
-            var propertiesStart = certificateChain.IndexOf(BeginProperties, StringComparison.Ordinal);
-            var propertiesEnd = certificateChain.IndexOf(EndProperties, StringComparison.Ordinal);
-            if (propertiesStart >= 0 && propertiesEnd > propertiesStart)
+            var certificates = new List<string>();
+            foreach (Match block in PemBlock.Matches(certificateChain ?? string.Empty))
             {
-                // keep the properties apart from the certificates, most software which reads a chain does not expect them
-                propertiesEnd += EndProperties.Length;
-                Properties = certificateChain.Substring(propertiesStart, propertiesEnd - propertiesStart);
-                certificateChain = certificateChain.Remove(propertiesStart, propertiesEnd - propertiesStart);
+                if (block.Groups["type"].Value == CertificatePropertiesBlock)
+                {
+                    // keep the properties apart from the certificates, most software which reads a chain does not expect them
+                    Properties = Properties ?? block.Value;
+                }
+                else
+                {
+                    certificates.Add(block.Value);
+                }
             }
-
-            var certificates = certificateChain
-                .Split(new[] { "-----END CERTIFICATE-----" }, StringSplitOptions.RemoveEmptyEntries)
-                .Where(c => !string.IsNullOrWhiteSpace(c))
-                .Select(c => c + "-----END CERTIFICATE-----")
-                .ToList();
 
             if (certificates.Count == 0)
             {
                 throw new AcmeException("The certificate chain does not contain a certificate.");
             }
 
-            Certificate = new CertificateContent(certificates.First());
+            Certificate = new CertificateContent(certificates[0]);
             Issuers = certificates.Skip(1).Select(c => new CertificateContent(c)).ToArray();
         }
 

@@ -33,6 +33,14 @@ namespace Certify.ACME.Anvil.Acme
         Task<CertificateChain> Download(string preferredChain = null);
 
         /// <summary>
+        /// Downloads the certificate chain in PEM, optionally requesting certificate properties.
+        /// </summary>
+        /// <param name="preferredChain">The preferred Root Certificate.</param>
+        /// <param name="includeProperties">Whether to request certificate properties via the Accept header.</param>
+        /// <returns>The certificate chain in PEM.</returns>
+        Task<CertificateChain> Download(string preferredChain, bool includeProperties);
+
+        /// <summary>
         /// Downloads an optional alternate certificate chain, see <see cref="CertificateChain.OptionalAlternates"/>.
         /// </summary>
         /// <param name="location">The URL of the optional alternate.</param>
