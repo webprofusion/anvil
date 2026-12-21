@@ -1,11 +1,25 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## [3.4.0] - 2026-12-21
 - Support Merkle Tree Certificate downloads: read certificate properties (`CertificateChain.Properties`), opt-in properties download (`IOrderContext.Download(preferredChain, includeProperties)` with 406 fallback), report `acme-optional-alternate` links (`CertificateChain.OptionalAlternates`) and fetch them with `IOrderContext.DownloadOptionalAlternate`
 - `AcmeHttpClient` has a `Post` overload with an Accept header value, and `AcmeHttpResponse` has the HTTP status code
 - Report the ACME error if the certificate download fails, and skip preferred chain alternates which can't be fetched or parsed
 - Read combined, relative and unquoted `Link` header values safely, and ignore `Retry-After` dates in the past
+- Add `net11.0` target framework
+- Add ML-DSA-44/65/87 key generation, PEM/DER import, CSR signing, and RFC 9964 AKP JWK support for ML-DSA account keys
+- Add `CsrInfo.SubjectFields` for extra subject DN fields
+- Add `dns-account-01` challenge type and `dns-persist-01` draft-02 fields (`issuerDomainNames`, `accountHashPrefix`)
+- Add `Finalize` overload taking explicit identifiers for the CSR
+- Generate an error for unparsable/non-JSON ACME error responses
+- Prefer known account URI in `GetAccountContext` to avoid unnecessary `new-account` calls
+
+## [3.3.4] - 2026-08-17
+- Target `net10.0` (replacing `net7.0`)
+- Capture context-level `Retry-After` info and expose it on `AcmeRequestException`
+- Implement `dns-persist-01` challenge support
+- Retry certificate URL lookup if order status advances before certificate URL is populated
+- Report an error if certificate download has no URL or an invalid request URI
 
 ## [3.3.3] - 2025-08-06
 - Fix duplication of CN in CSR
